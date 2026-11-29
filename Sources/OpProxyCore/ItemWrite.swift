@@ -242,8 +242,13 @@ public struct ItemWrite: Equatable {
         if kind == .edit, template?.fields != nil {
             out.append(.init(label: "Other fields", value: "removed: the template's fields replace the item's"))
         }
-        if let url { out.append(.init(label: "Website", value: url)) }
-        else if let sites = template?.websites { out.append(.init(label: "Website", value: sites.isEmpty ? "none" : sites.map(\.url).joined(separator: ", "))) }
+        let sites = url.map { [$0] } ?? template?.websites?.map(\.url)
+        if let sites {
+            // For create; an edit's category isn't known here.
+            let asField = category.map { !Self.websiteCategories.contains($0) } ?? false
+            out.append(.init(label: "Website", value: sites.isEmpty ? "none"
+                             : sites.joined(separator: ", ") + (asField ? " (as a URL field: 1Password keeps websites for logins and passwords)" : "")))
+        }
         if let tags { out.append(.init(label: "Tags", value: tags.isEmpty ? "none" : tags.joined(separator: ", "))) }
         if kind == .edit, sets.isEmpty, removes.isEmpty, title == nil, url == nil, tags == nil, template == nil {
             out.append(.init(label: "Changes", value: "nothing", style: .placeholder))
@@ -319,6 +324,7 @@ public struct ItemWrite: Equatable {
 
     /// Makes this edit to `item` (also how `creation` fills a new one).
     public func apply(to item: inout SDK.Item, generated: String?) throws {
+        let websitesBefore = item.websites
         template?.apply(to: &item, creating: kind == .create)
         if let title { item.title = title }
         if let tags { item.tags = tags }
@@ -345,12 +351,17 @@ public struct ItemWrite: Equatable {
                 set(&item, a)
             }
         }
-        // 1Password autofills only Login and Password items, and the SDK refuses a website that
-        // would autofill on any other (an API credential's URL, say); `op` saves those as Never.
-        if !["Login", "Password"].contains(item.category) {
-            for i in item.websites.indices { item.websites[i].autofillBehavior = "Never" }
+        // The SDK refuses websites on items other than logins and passwords (an API
+        // credential's URL, say), which `op` accepts, so the ones this write adds become URL fields.
+        if !Self.websiteCategories.contains(item.category), item.websites != websitesBefore {
+            let added = item.websites.filter { !websitesBefore.contains($0) }
+            item.websites = websitesBefore
+            for site in added { set(&item, Assignment(section: nil, field: site.label, type: "url", value: site.url)) }
         }
     }
+
+    /// The categories the SDK lets have websites.
+    static let websiteCategories: Set<String> = ["Login", "Password"]
 
     private func set(_ item: inout SDK.Item, _ a: Assignment) {
         let type = a.type.flatMap { Self.assignmentTypes[$0] }

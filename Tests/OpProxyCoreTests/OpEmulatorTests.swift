@@ -321,8 +321,10 @@ final class OpEmulatorTests: XCTestCase {
         XCTAssertEqual(item.fields.first { $0.id == "username" }?.value, "svc")
         XCTAssertEqual(item.fields.first { $0.title == "signing secret" }?.sectionId, "add more")
         XCTAssertEqual(item.notes, "n")
-        XCTAssertEqual(item.websites.map(\.url), ["https://api.example"])
-        XCTAssertEqual(item.websites.map(\.autofillBehavior), ["Never"], "the SDK refuses autofill outside Login and Password")
+        XCTAssertEqual(item.websites, [], "the SDK refuses websites outside logins and passwords")
+        let site = try XCTUnwrap(item.fields.first { $0.title == "website" })
+        XCTAssertEqual([site.fieldType, site.value, site.sectionId], ["Url", "https://api.example", "add more"])
+        XCTAssertTrue(w.details.contains { $0.label == "Website" && $0.value.hasPrefix("https://api.example (as a URL field") })
     }
 
     func testEditFromTemplateReplacesFields() throws {
