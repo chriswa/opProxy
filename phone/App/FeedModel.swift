@@ -374,14 +374,15 @@ final class FeedModel: ObservableObject {
     /// Takes down the notifications of requests that aren't in the queue: answered, timed out,
     /// dismissed, or from a Mac no longer paired. Only after a fetch that worked, so the queue
     /// is complete. A notification delivered just before the fetch began may be for a request
-    /// the fetch didn't see yet; the next fetch decides about it.
+    /// the fetch didn't see yet, so its own record decides: a request answered on the Mac
+    /// soon after its notification arrived wakes the app only this once.
     private func clearNotifications(fetchedAt: Date) async {
         // In the background nothing keeps `now` current, and the queue leaves out expired requests.
         update(\.now, Date())
         let pending = Set(queue.map(\.id))
-        await RequestNotifications.remove { record, note in
-            note.date < fetchedAt - 10 && !pending.contains(record.zoneID.zoneName + "/" + record.recordName)
-        }
+        let isPending = { (record: CKRecord.ID) in pending.contains(record.zoneID.zoneName + "/" + record.recordName) }
+        await RequestNotifications.remove { record, note in note.date < fetchedAt - 10 && !isPending(record) }
+        await RequestNotifications.removeOver(in: db) { record, note in note.date >= fetchedAt - 10 && !isPending(record) }
     }
 
     /// The zone's subscriptions: a push for each request the Mac writes, which the

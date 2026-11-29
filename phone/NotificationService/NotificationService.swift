@@ -47,21 +47,7 @@ final class NotificationService: UNNotificationServiceExtension {
 
     /// Takes down the notifications of requests that were answered, timed out or deleted.
     private static func clearOverRequests(in db: CKDatabase, except current: CKRecord.ID) async {
-        let ids = await UNUserNotificationCenter.current().deliveredNotifications()
-            .compactMap(RequestNotifications.recordID).filter { $0 != current }
-        guard !ids.isEmpty,
-              let results = try? await db.records(for: ids, desiredKeys: [CloudFeed.Item.item, CloudFeed.Item.note])
-        else { return }
-        let over = Set(results.compactMap { id, result -> CKRecord.ID? in
-            switch result {
-            case .success(let record):
-                let expires = PairingSecrets.macField(CloudFeed.Item.item, of: record).flatMap(FeedItem.parse)?.expires
-                return PairingSecrets.macField(CloudFeed.Item.note, of: record) != nil || (expires.map { $0 < Date() } ?? false) ? id : nil
-            case .failure(let error):
-                return (error as? CKError)?.code == .unknownItem ? id : nil
-            }
-        })
-        await RequestNotifications.remove { id, _ in over.contains(id) }
+        await RequestNotifications.removeOver(in: db) { id, _ in id != current }
     }
 
     override func serviceExtensionTimeWillExpire() { finish() }
