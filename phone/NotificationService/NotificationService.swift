@@ -14,6 +14,9 @@ final class NotificationService: UNNotificationServiceExtension {
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
         let content = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         content.interruptionLevel = .timeSensitive
+        // A short rising two-note chime, in the app's bundle; subscriptions made by older
+        // builds still ask for the default sound.
+        content.sound = UNNotificationSound(named: UNNotificationSoundName("question.caf"))
         self.content = content
         deliver = contentHandler
         guard let note = CKNotification(fromRemoteNotificationDictionary: request.content.userInfo) as? CKQueryNotification,

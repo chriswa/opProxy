@@ -394,7 +394,7 @@ final class FeedModel: ObservableObject {
         let info = CKSubscription.NotificationInfo()
         info.title = "opProxy"
         info.alertBody = "An agent is asking for a secret."
-        info.soundName = "default"
+        info.soundName = "question.caf"
         info.shouldSendMutableContent = true
         info.category = "request"
         created.notificationInfo = info
