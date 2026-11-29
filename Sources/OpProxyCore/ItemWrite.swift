@@ -345,6 +345,11 @@ public struct ItemWrite: Equatable {
                 set(&item, a)
             }
         }
+        // 1Password autofills only Login and Password items, and the SDK refuses a website that
+        // would autofill on any other (an API credential's URL, say); `op` saves those as Never.
+        if !["Login", "Password"].contains(item.category) {
+            for i in item.websites.indices { item.websites[i].autofillBehavior = "Never" }
+        }
     }
 
     private func set(_ item: inout SDK.Item, _ a: Assignment) {
