@@ -21,6 +21,8 @@ Apple's notification filtering entitlement, `com.apple.developer.usernotificatio
 
 The entitlement has to be requested from Apple with a form (search for "notification service extension filtering entitlement request"); it isn't self-serve. Approval isn't guaranteed. Ask the developer whether it's been granted before writing code that needs it.
 
+Requested for opProxy's extension on 2026-11-29, Request ID JN8K8YP8M9; pending at the time. Once granted, the extension's capabilities in App Store Connect list it.
+
 ## Footguns
 
 - The entitlement goes on the extension, `com.chriswa.opproxy.phone.notifications`, not the app. Add it to that target's `entitlements` in `phone/project.yml`; a build signed with a profile that lacks it fails to provision.
