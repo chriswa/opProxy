@@ -1,8 +1,8 @@
 import Foundation
 
 /// `op item create`, `op item edit` and `op item delete`, reduced to what they change. Only
-/// command lines built from allowlisted flags qualify; the rest (templates, stdin, file
-/// fields, favorites) go to the real `op`. Values never appear in the dialog, the phone's
+/// command lines built from allowlisted flags, and JSON templates (`ItemTemplate`) opProxy
+/// can read, qualify; the rest (file fields, favorites) go to the real `op`. Values never appear in the dialog, the phone's
 /// copy or the log: `redactedArgv` and `details` name the fields, not what's written to them.
 public struct ItemWrite: Equatable {
     public enum Kind: Equatable {
@@ -39,6 +39,8 @@ public struct ItemWrite: Equatable {
     public let tags: [String]?
     public let generatePassword: SDK.PasswordRecipe?
     public let assignments: [Assignment]
+    /// The JSON template, from stdin or `--template`.
+    public let template: ItemTemplate?
     let flags: [String: String]
     let argv: [String]
 
@@ -47,13 +49,14 @@ public struct ItemWrite: Equatable {
     }
 
     static let commandFlags: [String: Set<String>] = [
-        "item create": ["--category", "--title", "--vault", "--url", "--tags", "--generate-password", "--reveal"],
-        "item edit": ["--title", "--vault", "--url", "--tags", "--generate-password", "--reveal"],
+        "item create": ["--category", "--title", "--vault", "--url", "--tags", "--generate-password", "--reveal", "--template"],
+        "item edit": ["--title", "--vault", "--url", "--tags", "--generate-password", "--reveal", "--template"],
         "item delete": ["--vault", "--archive"],
     ]
 
-    /// Parses `argv` (after `op`).
-    public static func parse(_ argv: [String]) -> Result<ItemWrite, Unsupported> {
+    /// Parses `argv` (after `op`). `input` is the template that `-` or `--template` names, as
+    /// the shim read it.
+    public static func parse(_ argv: [String], input: Data? = nil) -> Result<ItemWrite, Unsupported> {
         func refuse(_ reason: String) -> Result<ItemWrite, Unsupported> { .failure(Unsupported(reason: reason)) }
         var words: [String] = []
         var flags: [String: String] = [:]
@@ -86,7 +89,20 @@ public struct ItemWrite: Equatable {
             return refuse("uses \(other)")
         }
         var positionals = Array(words.dropFirst(2))
-        if positionals.contains("-") { return refuse("reads from stdin") }
+        let fromStdin = positionals.contains("-")
+        if fromStdin, path == "item delete" { return refuse("reads from stdin") }
+        if positionals.filter({ $0 == "-" }).count > 1 { return refuse("repeats -") }
+        if fromStdin, flags["--template"] != nil { return refuse("reads a template from stdin and --template at once") }
+        if flags["--template"]?.isEmpty == true { return refuse("has an empty --template") }
+        var template: ItemTemplate?
+        if fromStdin || flags["--template"] != nil {
+            guard let input else { return refuse("has a template opProxy didn't get") }
+            switch ItemTemplate.parse(input) {
+            case .success(let parsed): template = parsed
+            case .failure(let unsupported): return .failure(unsupported)
+            }
+        }
+        positionals.removeAll { $0 == "-" }
         let kind: Kind
         var item: String?
         switch path {
@@ -114,11 +130,14 @@ public struct ItemWrite: Equatable {
         }
         var category: String?
         if kind == .create {
-            guard let named = flags["--category"], let sdk = OpOutput.sdkCategory(named: named) else {
-                return refuse("has no category opProxy knows")
+            if let named = flags["--category"] {
+                guard let sdk = OpOutput.sdkCategory(named: named) else { return refuse("has no category opProxy knows") }
+                category = sdk
+            } else {
+                guard let sdk = template?.category else { return refuse("has no category opProxy knows") }
+                category = sdk
             }
-            category = sdk
-            if sdk == "Document" { return refuse("creates a document") }
+            if category == "Document" { return refuse("creates a document") }
         }
         var recipe: SDK.PasswordRecipe?
         if let spec = flags["--generate-password"] {
@@ -126,13 +145,16 @@ public struct ItemWrite: Equatable {
             recipe = parsed
         }
         if case .delete = kind, !assignments.isEmpty { return refuse("deletes and assigns at once") }
-        let title = flags["--title"]
-        if title?.isEmpty == true { return refuse("has an empty --title") }
+        if flags["--title"]?.isEmpty == true { return refuse("has an empty --title") }
         if flags["--vault"]?.isEmpty == true { return refuse("has an empty --vault") }
+        // Flags win over the template, as assignments do.
+        let title = flags["--title"] ?? template?.title
+        let vault = flags["--vault"] ?? (kind == .create ? template?.vault : nil)
         let tags = flags["--tags"].map { $0.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
-        return .success(ItemWrite(kind: kind, item: item, vault: flags["--vault"], account: flags["--account"],
+            ?? template?.tags
+        return .success(ItemWrite(kind: kind, item: item, vault: vault, account: flags["--account"],
                                   category: category, title: title, url: flags["--url"], tags: tags, generatePassword: recipe,
-                                  assignments: assignments, flags: flags, argv: argv))
+                                  assignments: assignments, template: template, flags: flags, argv: argv))
     }
 
     /// `op`'s assignment types and the SDK field types they make.
@@ -208,15 +230,22 @@ public struct ItemWrite: Equatable {
         var out: [ItemRequest.Detail] = []
         if let category { out.append(.init(label: "Category", value: OpOutput.category(category))) }
         if let title { out.append(.init(label: kind == .create ? "Title" : "New title", value: title)) }
-        let sets = assignments.filter { !$0.isDelete }.map { a -> String in
+        let fromTemplate = (template?.fields ?? []).filter { kind != .create || !$0.value.isEmpty }.map { f -> String in
+            "\(f.name) (\(f.type.map { "\(OpOutput.fieldType($0).lowercased()), " } ?? "")\(f.value.count) character\(f.value.count == 1 ? "" : "s"))"
+        } + (template?.notes.map { ["notes (\($0.count) character\($0.count == 1 ? "" : "s"))"] } ?? [])
+        let sets = fromTemplate + assignments.filter { !$0.isDelete }.map { a -> String in
             "\(a.name) (\(a.type.map { "\($0), " } ?? "")\(a.value!.count) character\(a.value!.count == 1 ? "" : "s"))"
         } + (generatePassword.map { ["password (generated, \($0.length) characters)"] } ?? [])
         if !sets.isEmpty { out.append(.init(label: "Sets", value: sets.joined(separator: ", "))) }
         let removes = assignments.filter(\.isDelete).map(\.name)
         if !removes.isEmpty { out.append(.init(label: "Removes", value: removes.joined(separator: ", "))) }
+        if kind == .edit, template?.fields != nil {
+            out.append(.init(label: "Other fields", value: "removed: the template's fields replace the item's"))
+        }
         if let url { out.append(.init(label: "Website", value: url)) }
+        else if let sites = template?.websites { out.append(.init(label: "Website", value: sites.isEmpty ? "none" : sites.map(\.url).joined(separator: ", "))) }
         if let tags { out.append(.init(label: "Tags", value: tags.isEmpty ? "none" : tags.joined(separator: ", "))) }
-        if kind == .edit, sets.isEmpty, removes.isEmpty, title == nil, url == nil, tags == nil {
+        if kind == .edit, sets.isEmpty, removes.isEmpty, title == nil, url == nil, tags == nil, template == nil {
             out.append(.init(label: "Changes", value: "nothing", style: .placeholder))
         }
         if let account { out.append(.init(label: "Account", value: account)) }
@@ -246,7 +275,7 @@ public struct ItemWrite: Equatable {
     public static let hidden = "‹hidden›"
 
     /// Every value this write assigns, so the agent's own command line can be shown without them.
-    public var secrets: [String] { assignments.compactMap(\.value).filter { $0.count >= 3 } }
+    public var secrets: [String] { (assignments.compactMap(\.value) + (template?.values ?? [])).filter { $0.count >= 3 } }
 
     private static func unescapedEquals(_ word: String) -> String.Index? {
         var i = word.startIndex
@@ -290,6 +319,7 @@ public struct ItemWrite: Equatable {
 
     /// Makes this edit to `item` (also how `creation` fills a new one).
     public func apply(to item: inout SDK.Item, generated: String?) throws {
+        template?.apply(to: &item, creating: kind == .create)
         if let title { item.title = title }
         if let tags { item.tags = tags }
         if let url {

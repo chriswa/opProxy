@@ -10,7 +10,7 @@ enum Shim {
         let paths = Paths(environment: env)
 
         if paths.isDisabled { passthrough(paths.realOp, args) }
-        let plan = OpCommand(argv: args).routing
+        let command = OpCommand(argv: args)
         let request = ProxyRequest(
             session: AgentSession.detect(environment: env, ancestry: { ProcessTree.ancestry(of: getpid()) }),
             labelEnvironment: OpProxyConfig.load(paths)?.labelEnvironment(env), argv: args, env: ProxyRequest.forwardedEnvironment(env),
@@ -23,23 +23,39 @@ enum Shim {
             notePassthrough(paths, request, reason: "uses a service account, Connect or OP_SESSION_ credential")
             passthrough(paths.realOp, args)
         }
+        // An item write's template, read here: the daemon has no stdin and another cwd. What's
+        // read from stdin goes to the real op's stdin if opProxy doesn't answer after all.
+        var input: Data?
+        var stdin: Data?
+        switch command.inputSource {
+        case .stdin?:
+            stdin = FileHandle.standardInput.readDataToEndOfFile()
+            input = stdin
+        case .file(let path)?:
+            input = FileManager.default.contents(atPath: path)
+        case nil:
+            break
+        }
+        let plan = command.routing(input: input)
         if case .passthrough(let reason) = plan {
             notePassthrough(paths, request, reason: reason)
-            passthrough(paths.realOp, args)
+            passthrough(paths.realOp, args, stdin: stdin)
         }
-        guard let fd = UnixSocket.connect(path: paths.socket.path) else { passthrough(paths.realOp, args) }
+        guard let fd = UnixSocket.connect(path: paths.socket.path) else { passthrough(paths.realOp, args, stdin: stdin) }
 
-        guard let body = try? JSONEncoder().encode(DaemonMessage.proxy(request)),
+        let proxied = ProxyRequest(session: request.session, labelEnvironment: request.labelEnvironment, argv: request.argv,
+                                   env: request.env, cwd: request.cwd, input: input)
+        guard let body = try? JSONEncoder().encode(DaemonMessage.proxy(proxied)),
               UnixSocket.writeAll(fd, body + Data("\n".utf8)) else {
             close(fd)
-            passthrough(paths.realOp, args)
+            passthrough(paths.realOp, args, stdin: stdin)
         }
         let reply = UnixSocket.readToEnd(fd)
         close(fd)
         guard let response = try? JSONDecoder().decode(ProxyResponse.self, from: reply) else {
             fail("the opProxy daemon closed the connection without a reply; see \(paths.log.path)")
         }
-        if response.passthrough == true { passthrough(paths.realOp, args) }
+        if response.passthrough == true { passthrough(paths.realOp, args, stdin: stdin) }
         // write(2), not FileHandle: a reader that closed early (`| head`) is EPIPE, not a crash.
         _ = UnixSocket.writeAll(STDERR_FILENO, response.stderr)
         if response.exitCode == 0, case .proxy(let plan) = plan, let outFile = plan.outFile {
@@ -62,10 +78,24 @@ enum Shim {
         _ = read(fd, &ack, 1)
     }
 
-    static func passthrough(_ realOp: String, _ args: [String]) -> Never {
+    /// `stdin`: what the shim already read from its stdin, which the real op gets in its place.
+    static func passthrough(_ realOp: String, _ args: [String], stdin: Data? = nil) -> Never {
+        if let stdin { replaceStdin(with: stdin) }
         let argv = (["op"] + args).map { strdup($0) } + [nil]
         execv(realOp, argv)
         fail("could not exec \(realOp): \(String(cString: strerror(errno)))")
+    }
+
+    /// Puts `data` back on stdin, from an unlinked temporary file only this process can read.
+    static func replaceStdin(with data: Data) {
+        var template = Array((NSTemporaryDirectory() + "opproxy-stdin.XXXXXX").utf8CString)
+        let fd = mkstemp(&template)
+        guard fd >= 0 else { fail("could not hand stdin to the real op: \(String(cString: strerror(errno)))") }
+        unlink(template)
+        guard UnixSocket.writeAll(fd, data), lseek(fd, 0, SEEK_SET) == 0, dup2(fd, STDIN_FILENO) >= 0 else {
+            fail("could not hand stdin to the real op")
+        }
+        close(fd)
     }
 
     /// Matches `op read --out-file`: writes the secret, then prints the file's absolute path.

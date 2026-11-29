@@ -63,7 +63,8 @@ Every command below is answered by the daemon, whether it comes from an agent or
 | Metadata | `item list`, `vault list`, `vault get`, `whoami` | No |
 
 Each item command reads or changes exactly one item, so opProxy works out which item before anything else:
-- **Only known shapes.** One item, named by its ID or title, plus allowlisted flags (`--vault`, `--fields`, `--reveal`, `--otp`, `--include-archive`, `-n`, `--format`, `--account` and a few display flags; for writes, `--category`, `--title`, `--url`, `--tags`, `--generate-password` and field assignments). Anything else, such as `--share-link`, a second item, a template, a file field or `--favorite`, goes to the real `op`.
+- **Only known shapes.** One item, named by its ID or title, plus allowlisted flags (`--vault`, `--fields`, `--reveal`, `--otp`, `--include-archive`, `-n`, `--format`, `--account` and a few display flags; for writes, `--category`, `--title`, `--url`, `--tags`, `--generate-password`, field assignments and a JSON template). Anything else, such as `--share-link`, a second item, a file field or `--favorite`, goes to the real `op`.
+- **Templates are read by the shim.** `op item create -` and `op item edit <item> -` read a JSON item template from stdin, and `--template FILE` from a file in the caller's directory; the shim reads it and sends it with the request. It's the shape `op item template get` prints, or `op item get --format json`: title, category, vault, tags, URLs, sections and fields, the notes being the `notesPlain` field. Flags and assignments win over it, as in `op`. As in `op`, an edit's template replaces the item's fields, and the dialog says so. The dialog names the template's fields and their lengths, never their values. A template opProxy can't write (an address, SSH key or file field, a document, JSON it can't read) goes to the real `op`, and the stdin the shim read goes with it.
 - **Resolved from the item list.** The daemon lists every vault's items, which returns no secrets, and finds the item by its ID, else its exact title, else its title in any case. A vault narrows the search, by ID or by name in any case. Substrings never match. No match, or several (the same title in two vaults), fails with a message that lists the candidates, and no dialog appears. A new item goes in the vault named, or the account's own (Private, Personal or Employee).
 - **Run by ID.** The request runs against the item's and vault's IDs, so what runs is exactly the item that was checked and approved.
 
@@ -73,7 +74,7 @@ Each item command reads or changes exactly one item, so opProxy works out which 
 
 The real `op` runs unchanged, so 1Password prompts exactly as it always has, for:
 - other writes (`item move`, `document create`, vaults, users), `op run`, `op inject`, `item share`, `signin`, `plugin run`, `document list`, `account get`, `account list` (which needs no authorization) and token creation
-- stdin input, `--config` or `--session`
+- stdin input other than an item template, `--config` or `--session`
 - service-account, Connect or `OP_SESSION_*` credentials
 - the daemon being stopped
 - opProxy being switched off (menu bar **Installed**, or `opProxy disable`)

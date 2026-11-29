@@ -102,13 +102,32 @@ public struct OpCommand: Equatable {
         self.flags = flags
     }
 
-    public var routing: Routing {
+    /// Where an item write's JSON template comes from. The shim reads it, in the caller's
+    /// directory, and sends it with the request: the daemon has no stdin and another cwd.
+    public enum InputSource: Equatable {
+        case stdin
+        case file(String)
+    }
+
+    public var inputSource: InputSource? {
+        guard ["item create", "item edit"].contains(subcommand.joined(separator: " ")) else { return nil }
+        switch (positionals.contains("-"), flags["--template"]) {
+        case (true, nil): return .stdin
+        case (false, let path?) where !path.isEmpty: return .file(path)
+        default: return nil
+        }
+    }
+
+    public var routing: Routing { routing(input: nil) }
+
+    /// `input`: the template `inputSource` names, as the shim read it.
+    public func routing(input: Data?) -> Routing {
         let path = subcommand.joined(separator: " ")
         guard let kind = Self.proxiedCommands[path] else {
             return .passthrough(reason: "`op \(path)` is not a command opProxy handles")
         }
-        // The daemon has no stdin and a different cwd and config.
-        if positionals.contains("-") { return .passthrough(reason: "reads items from stdin") }
+        // The daemon has no stdin and a different cwd and config; templates come from the shim.
+        if positionals.contains("-"), kind != .write { return .passthrough(reason: "reads items from stdin") }
         for flag in ["--config", "--session", "--help", "-h"] where flags[flag] != nil {
             return .passthrough(reason: "uses \(flag)")
         }
@@ -136,7 +155,7 @@ public struct OpCommand: Equatable {
             case .failure(let unsupported): return .passthrough(reason: unsupported.reason)
             }
         case .write:
-            switch ItemWrite.parse(daemonArgv) {
+            switch ItemWrite.parse(daemonArgv, input: input) {
             case .success(let write): planned = .write(write)
             case .failure(let unsupported): return .passthrough(reason: unsupported.reason)
             }

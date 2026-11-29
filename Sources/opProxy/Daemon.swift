@@ -437,7 +437,9 @@ final class Daemon {
         let request = notice.request
         let command = NativeOp.subcommand(request.argv)
         let reason: String
-        if case .passthrough(let fromArgv) = OpCommand(argv: request.argv).routing {
+        let parsed = OpCommand(argv: request.argv)
+        // A template's problems are the shim's to report: it never sends the template here.
+        if parsed.inputSource == nil, case .passthrough(let fromArgv) = parsed.routing {
             reason = fromArgv
         } else {
             reason = NativeOp.oneLine(notice.reason, limit: 120)
@@ -485,7 +487,7 @@ final class Daemon {
         let parsed = OpCommand(argv: request.argv)
         // For logging the commands opProxy doesn't answer: never their arguments, which can be secrets.
         let path = "op " + parsed.subcommand.joined(separator: " ")
-        guard case .proxy(let plan) = parsed.routing, let peer else {
+        guard case .proxy(let plan) = parsed.routing(input: request.input), let peer else {
             log.write("rejected: \(path)")
             return .failure("opProxy doesn't answer `\(path)`; it must run directly.")
         }

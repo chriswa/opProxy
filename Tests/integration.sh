@@ -43,6 +43,7 @@ case "\$*" in
   "account list --format json") echo '[{"url": "stub.1password.com", "email": "me@stub.com", "user_uuid": "STUBUSER", "account_uuid": "STUBACCT"}]'; exit 0 ;;
 esac
 echo "stub args=\$* account=\${OP_ACCOUNT:-}"
+if [[ " \$* " == *" - "* ]]; then echo "stub stdin=\$(cat)"; fi
 STUB
 chmod +x "$OPPROXY_REAL_OP"
 
@@ -190,10 +191,20 @@ agent "$OP" item delete delete-me >/dev/null
 check "delete: gone" fixture_has "not any(i['id'] == 'delete-me' for i in d['items'])"
 err=$(agent "$OP" item delete "opProxy pairing key: iPhone · Mac" 2>&1); rc=$?
 check "pairing key: never changed" grep -q "opProxy's own pairing key" <<<"$err"
-out=$(agent "$OP" item create --template t.json 'password=hunter3')
-check "unsupported write: passes through" not_daemon "$out"
-check "passthrough argv never logged" [ "$(count hunter3)" = 0 ]
-check "passthrough: logged with who and why" grep -q "passed through: claude:sess-A op item create (uses --template)" "$LOG"
+out=$(echo '{"title": "Piped", "category": "LOGIN", "fields": [{"id": "password", "type": "CONCEALED", "label": "password", "value": "tmpl-secret"}]}' \
+    | agent "$OP" item create --vault w - --format json)
+check "template on stdin: asks" grep -q "prompting: write:.* op item create --vault w - --format json → w / Piped" "$LOG"
+check "template on stdin: dialog names fields, not values" grep -q '"Sets=password (concealed, 11 characters)"' "$LOG"
+check "template on stdin: saved" fixture_has "any(i['title'] == 'Piped' and any(f['value'] == 'tmpl-secret' for f in i['fields']) for i in d['items'])"
+check "template values never logged" [ "$(count tmpl-secret)" = 0 ]
+mkdir -p "$WORK/tcwd" && echo '{"category": "PASSWORD", "fields": [{"id": "password", "label": "password", "value": "from-file"}]}' > "$WORK/tcwd/t.json"
+(cd "$WORK/tcwd" && agent "$OP" item create --template t.json --title FromFile --vault w >/dev/null)
+check "--template: read in the caller's directory" fixture_has "any(i['title'] == 'FromFile' and i['category'] == 'Password' and any(f['value'] == 'from-file' for f in i['fields']) for i in d['items'])"
+out=$(echo '{"category": "LOGIN", "fields": [{"label": "home", "type": "ADDRESS", "value": "hunter3"}]}' | agent "$OP" item create -)
+check "unsupported template: passes through" not_daemon "$out"
+check "unsupported template: the real op gets the stdin it was sent" grep -q 'stub stdin=.*"ADDRESS"' <<<"$out"
+check "passthrough input never logged" [ "$(count hunter3)" = 0 ]
+check "passthrough: logged with who and why" grep -q "passed through: claude:sess-A op item create (has a template field of type ADDRESS)" "$LOG"
 out=$(agent "$OP" run -- printenv)
 check "op run: passes through" not_daemon "$out"
 check "op run: logged" grep -q "passed through: claude:sess-A op run (\`op run\` is not a command opProxy handles)" "$LOG"

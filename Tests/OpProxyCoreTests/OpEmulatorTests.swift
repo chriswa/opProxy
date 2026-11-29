@@ -185,8 +185,8 @@ final class OpEmulatorTests: XCTestCase {
 
     // MARK: Writes
 
-    func write(_ argv: [String]) throws -> ItemWrite {
-        guard case .proxy(let plan) = OpCommand(argv: argv).routing, let w = plan.write else {
+    func write(_ argv: [String], input: String? = nil) throws -> ItemWrite {
+        guard case .proxy(let plan) = OpCommand(argv: argv).routing(input: input.map { Data($0.utf8) }), let w = plan.write else {
             throw XCTSkip("not a write: \(argv)")
         }
         return w
@@ -264,6 +264,84 @@ final class OpEmulatorTests: XCTestCase {
         XCTAssertEqual(w.details.map(\.value), ["T", "password (7 characters), API.key (password, 3 characters)"])
         XCTAssertEqual(w.secrets, ["hunter2", "a=b"])
         XCTAssertFalse(w.details.contains { $0.value.contains("hunter2") })
+    }
+
+    func testCreateFromTemplate() throws {
+        let template = """
+        {"title": "From stdin", "category": "LOGIN", "vault": {"id": "v2"}, "tags": ["t"],
+         "urls": [{"label": "site", "primary": true, "href": "https://a.example"}],
+         "sections": [{"id": "conn", "label": "Connection"}],
+         "fields": [
+           {"id": "username", "type": "STRING", "purpose": "USERNAME", "label": "username", "value": "me"},
+           {"id": "password", "type": "CONCEALED", "purpose": "PASSWORD", "label": "password", "value": "hunter2"},
+           {"id": "notesPlain", "type": "STRING", "purpose": "NOTES", "label": "notesPlain", "value": "hi"},
+           {"id": "port", "section": {"id": "conn"}, "type": "STRING", "label": "port", "value": "5432"},
+           {"label": "loose", "type": "CONCEALED", "value": "k3y"},
+           {"id": "empty", "type": "STRING", "label": "empty", "value": ""}
+         ]}
+        """
+        let w = try write(["item", "create", "--format", "json", "-", "password=override"], input: template)
+        XCTAssertEqual(w.vault, "v2")
+        XCTAssertEqual(w.title, "From stdin")
+        XCTAssertEqual(w.category, "Login")
+        XCTAssertEqual(w.details.map(\.value), ["LOGIN", "From stdin",
+            "username (string, 2 characters), password (concealed, 7 characters), Connection.port (string, 4 characters), "
+            + "loose (concealed, 3 characters), notes (2 characters), password (8 characters)", "https://a.example", "t"])
+        XCTAssertEqual(w.secrets, ["override", "hunter2", "5432", "k3y"])
+        _ = out(emulator.write(w, target: ItemIdentity(itemId: "", vaultId: "v2", title: "From stdin", vaultName: "Engineering"), env: [:]))
+        let item = try XCTUnwrap(op.stored.last)
+        XCTAssertEqual(item.fields.first { $0.id == "password" }?.value, "override", "assignments win over the template")
+        XCTAssertEqual(item.fields.first { $0.id == "username" }?.sectionId, nil)
+        XCTAssertEqual(item.section(item.fields.first { $0.title == "port" }?.sectionId)?.title, "Connection")
+        XCTAssertEqual(item.fields.first { $0.title == "loose" }?.sectionId, "add more")
+        XCTAssertNil(item.fields.first { $0.title == "empty" }, "op's blank template fields aren't created")
+        XCTAssertEqual(item.notes, "hi")
+        XCTAssertEqual(item.websites, [SDK.Website(url: "https://a.example", label: "site")])
+
+        let flagged = try write(["item", "create", "--template", "t.json", "--title", "T", "--category", "Password", "--vault", "x"],
+                                input: template)
+        XCTAssertEqual([flagged.title, flagged.category, flagged.vault], ["T", "Password", "x"], "flags win")
+    }
+
+    func testEditFromTemplateReplacesFields() throws {
+        let template = """
+        {"title": "Tracker key", "category": "API_CREDENTIAL",
+         "fields": [{"id": "credential", "type": "CONCEALED", "label": "credential", "value": "sk-new"},
+                    {"id": "notesPlain", "type": "STRING", "purpose": "NOTES", "label": "notesPlain", "value": ""}]}
+        """
+        let w = try write(["item", "edit", "Tracker key"], input: nil).template
+        XCTAssertNil(w, "no template unless asked for")
+        let edit = try write(["item", "edit", "Tracker key", "-"], input: template)
+        XCTAssertTrue(edit.details.contains { $0.label == "Other fields" })
+        let target = ItemIdentity(itemId: "key1", vaultId: "v1", title: "Tracker key", vaultName: "Employee")
+        _ = out(emulator.write(edit, target: target, env: [:]))
+        let item = try XCTUnwrap(op.stored.first { $0.id == "key1" })
+        XCTAssertEqual(item.fields.map(\.id), ["credential"])
+        XCTAssertEqual(item.fields[0].value, "sk-new")
+        XCTAssertEqual(item.notes, "")
+        XCTAssertEqual(item.tags, ["infra"], "kept: the template names no tags")
+    }
+
+    func testTemplatesOpProxyCantWritePassThrough() {
+        let shapes: [([String], String?)] = [
+            (["item", "create", "-"], nil),
+            (["item", "create", "-"], "foo"),
+            (["item", "create", "-"], #"{"title": "x"}"#),
+            (["item", "create", "-"], #"{"category": "LOGIN", "fields": [{"label": "a", "type": "ADDRESS", "value": "x"}]}"#),
+            (["item", "create", "-"], #"{"category": "DOCUMENT"}"#),
+            (["item", "create", "-"], #"{"category": "LOGIN", "files": []}"#),
+            (["item", "create", "-", "--template", "t.json"], #"{"category": "LOGIN"}"#),
+            (["item", "delete", "x", "-"], #"{}"#),
+            (["item", "get", "-"], #"{}"#),
+        ]
+        for (argv, input) in shapes {
+            if case .proxy = OpCommand(argv: argv).routing(input: input.map { Data($0.utf8) }) {
+                XCTFail("\(argv) with \(input ?? "nothing") should pass through")
+            }
+        }
+        XCTAssertEqual(OpCommand(argv: ["item", "create", "-"]).inputSource, .stdin)
+        XCTAssertEqual(OpCommand(argv: ["item", "edit", "x", "--template=a.json"]).inputSource, .file("a.json"))
+        XCTAssertNil(OpCommand(argv: ["item", "get", "-"]).inputSource)
     }
 
     func testRecipes() {

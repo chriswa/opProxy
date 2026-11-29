@@ -12,13 +12,18 @@ public struct ProxyRequest: Codable {
     public let argv: [String]
     public let env: [String: String]
     public let cwd: String
+    /// An item write's JSON template, which the shim read from its stdin or `--template` file
+    /// (`OpCommand.inputSource`). It holds secrets: never logged, never in a passthrough notice.
+    public let input: Data?
 
-    public init(session: AgentSession?, labelEnvironment: [String: String]?, argv: [String], env: [String: String], cwd: String) {
+    public init(session: AgentSession?, labelEnvironment: [String: String]?, argv: [String], env: [String: String], cwd: String,
+                input: Data? = nil) {
         self.session = session
         self.labelEnvironment = labelEnvironment
         self.argv = argv
         self.env = env
         self.cwd = cwd
+        self.input = input
     }
 
     /// `OP_*` variables that only change `op`'s output or account selection. Anything that
