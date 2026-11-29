@@ -303,6 +303,27 @@ final class OpEmulatorTests: XCTestCase {
         XCTAssertEqual([flagged.title, flagged.category, flagged.vault], ["T", "Password", "x"], "flags win")
     }
 
+    func testAPICredentialFromAnAgentsScript() throws {
+        let template = """
+        {"title": "Service key", "category": "API_CREDENTIAL",
+         "fields": [{"id": "username", "type": "STRING", "label": "account", "value": "svc"},
+                    {"id": "credential", "type": "CONCEALED", "label": "API key", "value": "sk-1"},
+                    {"id": "secret", "type": "CONCEALED", "label": "signing secret", "value": "s-2"},
+                    {"id": "notesPlain", "type": "STRING", "purpose": "NOTES", "label": "notesPlain", "value": "n"}],
+         "urls": [{"primary": true, "href": "https://api.example"}]}
+        """
+        let w = try write(["item", "create", "--vault", "Personal", "--format", "json", "-"], input: template)
+        _ = out(emulator.write(w, target: ItemIdentity(itemId: "", vaultId: "v1", title: "Service key", vaultName: "Employee"), env: [:]))
+        let item = try XCTUnwrap(op.stored.last)
+        XCTAssertEqual(item.category, "ApiCredentials")
+        XCTAssertEqual(item.fields.first { $0.id == "credential" }?.value, "sk-1")
+        XCTAssertEqual(item.fields.first { $0.id == "credential" }?.title, "API key")
+        XCTAssertEqual(item.fields.first { $0.id == "username" }?.value, "svc")
+        XCTAssertEqual(item.fields.first { $0.title == "signing secret" }?.sectionId, "add more")
+        XCTAssertEqual(item.notes, "n")
+        XCTAssertEqual(item.websites.map(\.url), ["https://api.example"])
+    }
+
     func testEditFromTemplateReplacesFields() throws {
         let template = """
         {"title": "Tracker key", "category": "API_CREDENTIAL",
