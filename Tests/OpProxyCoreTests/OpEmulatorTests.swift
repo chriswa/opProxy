@@ -327,6 +327,27 @@ final class OpEmulatorTests: XCTestCase {
         XCTAssertTrue(w.details.contains { $0.label == "Website" && $0.value.hasPrefix("https://api.example (as a URL field") })
     }
 
+    func testEditingANonLoginItemWithWebsitesExplainsHowToMoveThem() throws {
+        var legacy = Self.apiKey
+        legacy.id = "legacy"
+        legacy.title = "Old key"
+        legacy.websites = [SDK.Website(url: "https://api.example")]
+        op.stored.append(legacy)
+        let target = ItemIdentity(itemId: "legacy", vaultId: "v1", title: "Old key", vaultName: "Employee")
+        let refused = emulator.write(try write(["item", "edit", "Old key", "credential=sk-2"]), target: target, env: [:])
+        XCTAssertEqual(refused.exitCode, 1)
+        let message = String(decoding: refused.stderr, as: UTF8.self)
+        XCTAssertTrue(message.contains("only Login and Password items can have websites, and this API_CREDENTIAL item has one (https://api.example)"), message)
+        XCTAssertTrue(message.contains("op item edit 'Old key' 'website[url]=https://api.example'"), message)
+
+        _ = out(emulator.write(try write(["item", "edit", "Old key", "credential=sk-2", "website[url]=https://api.example"]),
+                               target: target, env: [:]))
+        let item = try XCTUnwrap(op.stored.first { $0.id == "legacy" })
+        XCTAssertEqual(item.websites, [])
+        XCTAssertEqual(item.fields.first { $0.title == "website" }?.value, "https://api.example")
+        XCTAssertEqual(item.fields.first { $0.id == "credential" }?.value, "sk-2")
+    }
+
     func testEditFromTemplateReplacesFields() throws {
         let template = """
         {"title": "Tracker key", "category": "API_CREDENTIAL",

@@ -232,12 +232,20 @@ public struct OpEmulator {
             let generated = write.generatePassword?.generate()
             switch write.kind {
             case .create:
-                let saved = try client.create(try write.creation(vaultId: target.vaultId, generated: generated)).get()
+                let params = try write.creation(vaultId: target.vaultId, generated: generated)
+                let saved: SDK.Item
+                do { saved = try client.create(params).get() } catch where ItemWrite.isWebsiteRefusal(error) {
+                    throw OpError(write.websiteRefusal(SDK.Item(id: "", title: params.title, category: params.category,
+                                                                vaultId: params.vaultId, websites: params.websites)))
+                }
                 return render(saved, vaultName: target.vaultName, reveal: false, style: style, concealing: true)
             case .edit:
                 var item = try client.item(vaultId: target.vaultId, itemId: target.itemId).get()
                 try write.apply(to: &item, generated: generated)
-                let saved = try client.put(item).get()
+                let saved: SDK.Item
+                do { saved = try client.put(item).get() } catch where ItemWrite.isWebsiteRefusal(error) {
+                    throw OpError(write.websiteRefusal(item))
+                }
                 return render(saved, vaultName: target.vaultName, reveal: false, style: style, concealing: true)
             case .delete(let archive):
                 try (archive ? client.archive(vaultId: target.vaultId, itemId: target.itemId)

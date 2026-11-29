@@ -71,6 +71,7 @@ final class FakeOnePassword: OnePassword {
 
     func create(_ params: SDK.ItemCreate) -> Result<SDK.Item, SDK.Failure> {
         answer("create") {
+            try Self.refuseWebsites(params.category, params.websites)
             let item = SDK.Item(id: "created\(stored.count)", title: params.title, category: params.category,
                                 vaultId: params.vaultId, fields: params.fields, sections: params.sections,
                                 notes: params.notes ?? "", tags: params.tags, websites: params.websites, version: 1,
@@ -82,10 +83,18 @@ final class FakeOnePassword: OnePassword {
 
     func put(_ item: SDK.Item) -> Result<SDK.Item, SDK.Failure> {
         answer("put \(item.id)") {
+            try Self.refuseWebsites(item.category, item.websites)
             var saved = item
             saved.version += 1
             stored[try index(item.vaultId, item.id)] = saved
             return saved
+        }
+    }
+
+    /// The SDK's validation, word for word.
+    static func refuseWebsites(_ category: String, _ websites: [SDK.Website]) throws {
+        if !websites.isEmpty, !["Login", "Password"].contains(category) {
+            throw SDK.Failure(.failed, "invalid user input: encountered the following errors: Only items with a Login or Password category can contain websites for autofilling")
         }
     }
 

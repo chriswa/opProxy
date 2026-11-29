@@ -358,6 +358,41 @@ public struct ItemWrite: Equatable {
             item.websites = websitesBefore
             for site in added { set(&item, Assignment(section: nil, field: site.label, type: "url", value: site.url)) }
         }
+        // A URL this write saves as a field takes the place of the same website, which is how
+        // `websiteRefusal` tells an agent to edit such an item.
+        if !Self.websiteCategories.contains(item.category) {
+            let assigned = Set(assignments.filter { $0.type == "url" }.compactMap(\.value)
+                               + (template?.fields ?? []).filter { $0.type == "Url" }.map(\.value))
+            item.websites.removeAll { assigned.contains($0.url) }
+        }
+    }
+
+    /// The SDK's refusal of websites on an item that isn't a login or password.
+    static func isWebsiteRefusal(_ error: Error) -> Bool {
+        "\(error)".contains("can contain websites")
+    }
+
+    /// What to tell an agent whose write 1Password refused because `item` has websites: how
+    /// to make the same change in a way it accepts.
+    func websiteRefusal(_ item: SDK.Item) -> String {
+        let kind = "\(OpOutput.category(item.category)) item"
+        guard !item.websites.isEmpty else {
+            return "1Password won't save “\(item.title)”: only Login and Password items can have websites, and this is an \(kind). "
+                + "Save the URL as a field instead: 'website[url]=https://…'"
+        }
+        let moves = item.websites.enumerated().map { i, w in
+            "'website\(i == 0 ? "" : "\(i + 1)")[url]=\(w.url)'"
+        }.joined(separator: " ")
+        let urls = item.websites.map(\.url).joined(separator: ", ")
+        let named = self.item.map { "op item edit \(ItemWrite.shellQuote($0)) " } ?? "op item edit <item> "
+        return "1Password won't save “\(item.title)”: only Login and Password items can have websites, and this \(kind) has "
+            + "\(item.websites.count == 1 ? "one" : "\(item.websites.count)") (\(urls)). Add the same change again with the "
+            + "URL\(item.websites.count == 1 ? "" : "s") as URL fields, which moves \(item.websites.count == 1 ? "it" : "them") there: "
+            + "\(named)\(moves) …"
+    }
+
+    static func shellQuote(_ s: String) -> String {
+        s.allSatisfy { $0.isLetter || $0.isNumber || "-_./:@".contains($0) } ? s : "'" + s.replacingOccurrences(of: "'", with: "'\\''") + "'"
     }
 
     /// The categories the SDK lets have websites.
