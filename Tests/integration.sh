@@ -396,6 +396,27 @@ SID=sess-Y agent "$OP" read op://phone/item/field >/dev/null 2>&1   # left to th
 check "phone away: a Mac answer ends it" grep -q "requests wait for the Mac first again" "$LOG"
 t=$(now); ask sess-Z deny; third=$(since "$t")
 check "phone away: then requests wait for the Mac again" quick 1.5 "$third"
+# Requests already waiting when the first goes to phones go with it, not after their own delay.
+OPPROXY_PHONE_DELAY=2 start_daemon denied 5
+python3 -c "
+import json, socket, sys, time
+s = socket.socket(socket.AF_UNIX); s.settimeout(0.2); s.connect(sys.argv[1])
+start = time.time(); buf = b''; times = []
+while time.time() < start + 4.5:
+    try: buf += s.recv(65536)
+    except (TimeoutError, socket.timeout): continue
+    *lines, buf = buf.split(b'\n')
+    times += [time.time() - start for l in lines if l.strip() and json.loads(l)['type'] == 'upsert']
+print(len(times), min(times, default=0), max(times, default=0) - min(times, default=0))" "$FEED" > "$WORK/upserts" & lpid=$!
+sleep 0.2
+pids=()
+for sid in sess-W1 sess-W2 sess-W3; do SID=$sid agent "$OP" read op://phone/item/field >/dev/null 2>&1 & pids+=($!); sleep 0.6; done
+wait $lpid
+read -r sent first spread < "$WORK/upserts"
+check "phone away: waiting requests all go to the phone" [ "$sent" = 3 ]
+check "phone away: when the first one does" quick "$spread" 0.5
+check "phone away: which waited its delay" quick 1.9 "$first"
+wait "${pids[@]}"
 start_daemon approved 1
 
 # --- approvals persist across daemon restarts
