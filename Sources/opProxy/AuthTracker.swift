@@ -19,9 +19,9 @@ protocol AuthPromptObserver: AnyObject {
 }
 
 /// Owns the 1Password helper (`SDKSession`) whose authorization every request runs under, and
-/// tracks it for the menu bar. 1Password ends an SDK authorization only when the app locks,
-/// quits or restarts, or after 10 idle minutes, which the heartbeat (a vault listing every
-/// minute, which never prompts) prevents. How long one lasts is logged, hourly and when it ends.
+/// tracks it for the menu bar. 1Password ends an SDK authorization when the app locks, quits
+/// or restarts, after 10 idle minutes, which the heartbeat (a vault listing every minute, which
+/// never prompts) prevents, and after about 7 days regardless. How long one lasts is logged, hourly and when it ends.
 final class AuthTracker {
     let helper: HelperSpec
     let log: Log

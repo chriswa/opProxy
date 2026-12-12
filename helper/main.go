@@ -169,7 +169,11 @@ func classify(err error) *replyError {
 	switch {
 	case errors.As(err, &expired), errors.Is(err, errNotAuthorized),
 		strings.Contains(lower, "invalid client id"),
-		strings.Contains(lower, "connection channel is closed"):
+		strings.Contains(lower, "connection channel is closed"),
+		// What every call returns once 1Password has stopped honouring the authorization
+		// without the app locking, seen after about 7 days (168 hours) of one authorization.
+		strings.Contains(lower, "bad credentials"),
+		strings.Contains(lower, "failed to authenticate"):
 		return &replyError{Kind: "unauthorized", Message: message}
 	case errors.As(err, &limited),
 		strings.Contains(lower, "error sending request"),
