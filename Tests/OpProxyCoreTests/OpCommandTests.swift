@@ -432,7 +432,11 @@ final class AuthWindowTests: XCTestCase {
     func testAge() {
         let start = Date(timeIntervalSince1970: 0)
         let w = AuthWindow(signedIn: true, authorizedAt: start)
-        XCTAssertEqual(w.age(at: start.addingTimeInterval(100 * 3600)), 100 * 3600, "no cap: it lasts until 1Password ends it")
+        XCTAssertEqual(w.age(at: start.addingTimeInterval(100 * 3600)), 100 * 3600)
+        XCTAssertEqual(w.remaining(at: start), 168 * 3600)
+        XCTAssertEqual(w.remaining(at: start.addingTimeInterval(100 * 3600)), 68 * 3600)
+        XCTAssertEqual(w.remaining(at: start.addingTimeInterval(200 * 3600)), 0, "never below 0")
+        XCTAssertNil(AuthWindow(signedIn: false, authorizedAt: start).remaining(at: start))
         XCTAssertNil(AuthWindow(signedIn: false, authorizedAt: start).age(at: start))
         XCTAssertNil(AuthWindow(signedIn: true, authorizedAt: nil).age(at: start))
     }

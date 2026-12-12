@@ -313,7 +313,7 @@ for line in f:
     if m['type'] == 'status': break
 st = m['status']
 assert st['label'] == '1Password' and st['ok'] is True and st['since'] > 0, st
-assert 'until' not in st and 'title' not in st, st" "$FEED"
+assert st['until'] - st['since'] == 168 * 3600 * 1000 and 'title' not in st, st" "$FEED"
 ask sess-P approve once --doc "$WORK/phone-doc.json"
 check "phone once: reply accepted" [ "$res" = '{"id":"'"$(python3 -c 'import json,sys; print(json.loads(sys.argv[1])["id"])' "$res")"'","ok":true,"type":"reply-result"}' ]
 check "phone once: request ran" via_daemon "$(cat "$WORK/asked")"
@@ -467,7 +467,7 @@ raw '["read","op://raw/item/field"]' >/dev/null
 check "raw socket: forged requiresApproval ignored" [ "$(count 'prompting: claude:sess-RAW op read op://raw/item/field')" = 1 ]
 
 # --- the 1Password helper: authorized once, replaced by refresh, watched for the end
-check "status: authorized after a run" grep -q "1Password: authorized .* ago (since " <<<"$(status)"
+check "status: authorized after a run" grep -q "1Password: authorized since .*; 16[78]h .* left (until " <<<"$(status)"
 helper1=$(grep -o "refreshed: helper - → [0-9]*" "$LOG" | tail -1 | grep -o "[0-9]*$")
 out=$("$BIN" refresh 2>&1); rc=$?
 check "refresh: succeeds" [ $rc = 0 ]

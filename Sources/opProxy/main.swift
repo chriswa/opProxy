@@ -237,8 +237,9 @@ case "status", "refresh":
     }
     let clock = DateFormatter()
     clock.dateFormat = "MMM d h:mm a"
-    if let age = status.auth.age(), let since = status.auth.authorizedAt {
-        print("1Password: authorized \(Duration.long(age)) ago (since \(clock.string(from: since)))")
+    if let left = status.auth.remaining(), let since = status.auth.authorizedAt, let ends = status.auth.expiresAt {
+        print("1Password: authorized since \(clock.string(from: since)); \(Duration.long(left)) left "
+              + "(until \(clock.string(from: ends)), or sooner if 1Password locks or updates)")
     } else {
         print("1Password: not authorized")
     }

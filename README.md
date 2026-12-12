@@ -14,7 +14,7 @@ A drop-in `op` CLI tool that puts one approval dialog in front of 1Password read
   <img src="docs/overview-light.svg" alt="An agent's op command reaches opProxy's op, first on PATH, and then the opProxy menu bar app. opProxy asks you in its own dialog, and on a paired iPhone over iCloud; allowed requests run through the 1Password SDK in opProxy's 1Password helper, which 1Password asks you to authorize when opProxy starts." width="100%">
 </picture>
 
-opProxy asks 1Password for access when it starts, and keeps that authorization until 1Password locks, quits or updates. From then on it answers each agent's request with its own dialog, or on your phone.
+opProxy asks 1Password for access when it starts, and keeps that authorization until 1Password locks, quits or updates, or for 7 days (168 hours) at most, when 1Password asks you again. From then on it answers each agent's request with its own dialog, or on your phone.
 
 ## Why
 
@@ -144,7 +144,7 @@ A release's `opProxy.app` is also signed, with Developer ID and notarized, so it
 
 ### Menu bar
 
-- **Status icon.** A key with how many whole hours the 1Password authorization has held ("0h", "52h"); the menu says since when. When it's unauthorized, it becomes a red snapped key.
+- **Status icon.** A key with how many whole hours the 1Password authorization has left of its 168 ("167h", "52h"); the menu says until when. When it's unauthorized, it becomes a red snapped key.
 - **Refresh Now.** Authorizes a fresh session. The old session keeps serving requests until the new one is ready.
 - **Recent Approvals.** Up to 20 active approvals, newest first. Each one has a submenu:
   - its details
@@ -252,7 +252,7 @@ opProxy runs as your own user, with no root component. Every measure below assum
 - **A lost or stolen unlocked phone.** Anyone holding it unlocked, with the app open, can approve requests that are pending. Unpair it (`opProxy unpair`), which also ends the lasting approvals made on it.
 
 **Need 1Password's approval, but could trick you into giving it:**
-- **A replaced opProxy.** An agent can replace `bin/opProxy.app` or the LaunchAgent plist and restart the daemon, or edit this source and wait for your next `./install.sh`. The fake daemon then needs 1Password's prompt to be authorized. opProxy only asks when it starts or after 1Password locks, quits or updates, so a 1Password prompt at any other time is the warning sign. A root-owned install (binary, plist and a verified copy of `op` in locations only root can write) would close this, but needs sudo.
+- **A replaced opProxy.** An agent can replace `bin/opProxy.app` or the LaunchAgent plist and restart the daemon, or edit this source and wait for your next `./install.sh`. The fake daemon then needs 1Password's prompt to be authorized. opProxy only asks when it starts, after 1Password locks, quits or updates, or when its 168 hours run out (the menu shows when), so a 1Password prompt at any other time is the warning sign. A root-owned install (binary, plist and a verified copy of `op` in locations only root can write) would close this, but needs sudo.
 - **Unverified dialog context.** The session ID, the agent's name and title and the "last message" come from the caller, from files the agent can write, or from the label command, which an agent can reconfigure. The agent process, command and item shown are genuine.
 
 **A long-lived authorization.** 1Password's authorization lets the helper read and change everything in the account, for as long as it lasts, which can be days. Only the daemon can talk to the helper, so using it means running code inside opProxy itself, which its signature checks and hardened runtime are there to prevent.

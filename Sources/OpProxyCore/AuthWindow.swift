@@ -1,8 +1,8 @@
 import Foundation
 
-/// The daemon's 1Password authorization as the menu bar sees it. It lasts until 1Password
-/// ends it (the app locks, quits or updates), so it's shown as how long it has held,
-/// counted from when opProxy's session was authorized.
+/// The daemon's 1Password authorization as the menu bar sees it. 1Password ends it when the
+/// app locks, quits or updates, and after `lifetime` at the latest, so it's shown as how long
+/// it has left of that, counted from when opProxy's session was authorized.
 public struct AuthWindow: Codable, Equatable {
     public let signedIn: Bool
     public let authorizedAt: Date?
@@ -10,6 +10,21 @@ public struct AuthWindow: Codable, Equatable {
     public init(signedIn: Bool, authorizedAt: Date?) {
         self.signedIn = signedIn
         self.authorizedAt = authorizedAt
+    }
+
+    /// The longest 1Password honours one authorization: one lasted between 167 and 168 hours
+    /// before every call failed with "bad credentials".
+    public static let lifetime: TimeInterval = 168 * 3600
+
+    /// When `lifetime` runs out, or nil while it isn't authorized.
+    public var expiresAt: Date? {
+        guard signedIn, let authorizedAt else { return nil }
+        return authorizedAt.addingTimeInterval(Self.lifetime)
+    }
+
+    /// How long until `lifetime` runs out (never below 0), or nil while it isn't authorized.
+    public func remaining(at now: Date = Date()) -> TimeInterval? {
+        expiresAt.map { max(0, $0.timeIntervalSince(now)) }
     }
 
     /// How long it has been authorized, or nil while it isn't.

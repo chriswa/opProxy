@@ -248,13 +248,13 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
         let window = daemon.auth.current
         let now = Date()
-        let clock = DateFormatter()
-        clock.dateFormat = Calendar.current.isDateInToday(window.authorizedAt ?? now) ? "h:mm a" : "EEE MMM d, h:mm a"
-        if let age = window.age(at: now), let since = window.authorizedAt {
-            item.button?.image = StatusIcon.key(label: Duration.hours(age))
-            item.button?.toolTip = "1Password authorized \(Duration.long(age)) ago"
-            statusLine.title = "1Password authorized · \(Duration.long(age))"
-            detailLine.title = "Since \(clock.string(from: since)), until 1Password locks or updates"
+        if let left = window.remaining(at: now), let ends = window.expiresAt {
+            let endClock = DateFormatter()
+            endClock.dateFormat = Calendar.current.isDateInToday(ends) ? "h:mm a" : "EEE MMM d, h:mm a"
+            item.button?.image = StatusIcon.key(label: Duration.hours(left))
+            item.button?.toolTip = "1Password authorization: \(Duration.long(left)) left"
+            statusLine.title = "1Password authorized · \(Duration.long(left)) left"
+            detailLine.title = "Until \(endClock.string(from: ends)), or sooner if 1Password locks or updates"
         } else {
             item.button?.image = StatusIcon.snappedKey()
             item.button?.toolTip = "1Password not authorized"

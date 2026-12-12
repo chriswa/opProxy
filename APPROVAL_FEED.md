@@ -74,11 +74,11 @@ Every field but `title`, `actions` and `confirm` is optional. `facets` split an 
 ## Status
 
 ```jsonc
-{ "ok": true, "label": "1Password", "since": 1760000000000 }
+{ "ok": true, "label": "1Password", "since": 1760000000000, "until": 1760604800000 }
 { "ok": false, "label": "1Password", "since": …, "title": "1Password authorization lost", "detail": "…" }
 ```
 
-`since` is when the authorization started, or when it was lost. An authorization lasts until 1Password ends it, so there's no end time; Macs from before that also send `until`, when theirs would run out, and phones show the time left for those.
+`since` is when the authorization started, or when it was lost. `until` is when it runs out at the latest: 1Password honours one for about 168 hours, and ends it sooner if it locks, quits or updates. Phones show the time left until then; some Macs don't send `until`, and phones show how long theirs has held instead.
 
 ## Replies
 

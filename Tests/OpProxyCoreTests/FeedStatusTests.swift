@@ -9,7 +9,7 @@ final class FeedStatusTests: XCTestCase {
         let status = FeedStatus(AuthWindow(signedIn: true, authorizedAt: start), prompting: false, lostSince: lost)
         XCTAssertTrue(status.ok)
         XCTAssertEqual(status.json["since"] as? Int64, 1_000_000_000)
-        XCTAssertNil(status.json["until"], "an SDK authorization has no set end")
+        XCTAssertEqual(status.json["until"] as? Int64, 1_000_000_000 + 168 * 3600 * 1000, "it runs out after 168 hours")
         XCTAssertNil(status.json["title"])
     }
 
