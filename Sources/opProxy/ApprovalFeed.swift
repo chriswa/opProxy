@@ -165,7 +165,10 @@ final class ApprovalFeed {
     /// the user seems away from the Mac (`away`); returns its item ID. `decide` is called on
     /// the feed's queue.
     func publish(_ prompt: ApprovalPrompt, after delay: TimeInterval, decide: @escaping Decide) -> String {
-        let id = Self.random(16)
+        // The ID is also the item's CloudKit record name, which CloudKit refuses if it starts
+        // with an underscore (base64url does, one time in 64).
+        var id = Self.random(16)
+        while id.hasPrefix("_") { id = Self.random(16) }
         queue.async { [self] in
             let (options, defaultIndex) = ApprovalOptions.for(prompt.requester, write: prompt.isWrite)
             // Each lasting option's grant is the exact approval it would store, fixed now so
