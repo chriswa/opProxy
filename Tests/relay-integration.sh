@@ -88,11 +88,23 @@ check "pairing key never changed for a caller" grep -q "opProxy's own pairing ke
 
 # --- after a restart the daemon reads the key back from 1Password and serves the phone again
 # (Left by a version before 0.3.0: its phones are told to pair again, once.)
+# Until 1Password authorizes it, it can't, so it deletes the status the zone still holds.
 stop_daemon
 : > "$CLOUD/hello"
+: > "$CLOUD/commands"
+: > "$LOG"
 echo '[]' > "$OPPROXY_HOME/cloud-links.json"
-start_daemon
+start_daemon OPPROXY_NO_AUTO_AUTH=1
+# The last command naming the status record: "put" or "delete".
+last_status() { python3 -c "
+import json, sys
+names = [next(iter(c)) for c in map(json.loads, open(sys.argv[1])) if next(iter(c.values())).get('name') == 'status']
+print(names[-1] if names else '')" "$CLOUD/commands"; }
+check "unauthorized, the old status is deleted" wait_for '[ "$(last_status)" = delete ]'
+check "and the key isn't read" bash -c '! grep -q "read the pairing key" "$1"' _ "$LOG"
+agent "$OP" vault list >/dev/null
 check "key read back after restart" wait_for 'grep -q "read the pairing key" "$LOG"'
+check "the status is written again" wait_for '[ "$(last_status)" = put ]'
 check "an update from before 0.3.0 asks to pair again" grep -q "have to pair again" "$LOG"
 check "and only once" test ! -e "$OPPROXY_HOME/cloud-links.json"
 check "the phone reads the resealed hello" wait_for 'grep -q "\"type\":\"hello\"" "$CLOUD/hello"'

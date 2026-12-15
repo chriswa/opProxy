@@ -211,11 +211,15 @@ final class RelayTransport: FeedTransport {
         command(.link(zone: link.zone, owner: link.owner, shared: link.shared))
         guard keys[link.zone] != nil else {
             // Not paired yet, so nothing can be sealed: the phone only needs to see that the
-            // Mac joined, which an empty hello shows. (Paired, but its key not read back yet:
-            // the zone keeps what it has until it is.)
+            // Mac joined, which an empty hello shows. Paired, but its key not read back yet
+            // (1Password hasn't authorized): the zone keeps what it has, except the status,
+            // which would claim an authorization this Mac may not have. Reading the key serves
+            // the zone again, which puts it back.
             if link.keyItem == nil {
                 command(.put(zone: link.zone, name: CloudFeed.State.hello, type: CloudFeed.State.type,
                              fields: [CloudFeed.State.message: ""]))
+            } else {
+                command(.delete(zone: link.zone, name: CloudFeed.State.status))
             }
             return
         }

@@ -128,7 +128,8 @@ final class Relay {
         }
         var save: [CKRecord] = []
         var delete: [CKRecord.ID] = []
-        for name in full ? Set(wantedRecords.keys) : names {
+        // A full pass still carries out deletes asked for since the last one.
+        for name in full ? Set(wantedRecords.keys).union(names) : names {
             let id = CKRecord.ID(recordName: name, zoneID: link.zoneID)
             if let wanted = wantedRecords[name] {
                 let record = CKRecord(recordType: wanted.type, recordID: id)

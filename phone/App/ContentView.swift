@@ -146,7 +146,9 @@ private struct MacRow: View {
     }
 
     private static func status(_ mac: MacFeed, now: Date) -> String {
-        guard let status = mac.status else { return "Paired" }
+        // No status: the Mac hasn't written its first since pairing, or deleted it because it
+        // can't read its pairing key from 1Password (after a restart, until it authorizes).
+        guard let status = mac.status else { return "Waiting for the secret manager on this Mac" }
         guard status.ok else { return "Secret manager not authorized on this Mac" }
         // Older Macs had a 12-hour authorization and say when it ends.
         if let until = status.untilDate { return "Secret manager authorized · \(Duration.short(until.timeIntervalSince(now))) left" }

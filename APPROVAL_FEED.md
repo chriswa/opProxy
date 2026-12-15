@@ -80,6 +80,8 @@ Every field but `title`, `actions` and `confirm` is optional. `facets` split an 
 
 `since` is when the authorization started, or when it was lost. `until` is when it runs out at the latest: 1Password honours one for about 168 hours, and ends it sooner if it locks, quits or updates. Phones show the time left until then; some Macs don't send `until`, and phones show how long theirs has held instead.
 
+A Mac can't seal anything for a zone until it has read that pairing's key from 1Password, which it can't do before 1Password authorizes it (after a restart, say). Until then it deletes the zone's `status` rather than leave an old one claiming an authorization it may no longer have, and writes it again once it has the key. A phone with no `status` from a paired Mac shows it as waiting for its secret manager.
+
 ## Replies
 
 ```jsonc

@@ -311,21 +311,25 @@ final class FeedModel: ObservableObject {
     private func fetch(_ zone: CKRecordZone.ID, fromScratch: Bool = false) async throws {
         if fromScratch { zoneTokens[zone.zoneName] = nil }
         let full = zoneTokens[zone.zoneName] == nil
-        var sawHello = false
+        var sawHello = false, sawStatus = false
         var more = true
         while more {
             let changes = try await db.recordZoneChanges(inZoneWith: zone, since: zoneTokens[zone.zoneName])
             for case (let id, .success(let change)) in changes.modificationResultsByID {
                 sawHello = sawHello || id.recordName == CloudFeed.State.hello
+                sawStatus = sawStatus || id.recordName == CloudFeed.State.status
                 apply(change.record, zone: zone)
             }
             for deletion in changes.deletions {
+                // A Mac deletes its status while it can't read its pairing key from 1Password.
+                if deletion.recordID.recordName == CloudFeed.State.status { updateMac(zone) { $0.status = nil } }
                 updateMac(zone) { mac in mac.items.removeAll { $0.id == deletion.recordID.recordName } }
             }
             zoneTokens[zone.zoneName] = changes.changeToken
             more = changes.moreComing
         }
         if full && !sawHello { updateMac(zone) { $0.pairedKeys = nil } }
+        if full && !sawStatus { updateMac(zone) { $0.status = nil } }
     }
 
     private func apply(_ record: CKRecord, zone: CKRecordZone.ID) {
